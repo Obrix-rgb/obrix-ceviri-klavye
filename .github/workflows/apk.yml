@@ -1,0 +1,72 @@
+name: APK derle ve yayınla
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynağı çek
+        uses: actions/checkout@v4
+
+      - name: JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Gradle önbelleği
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK lisanslarını kabul et
+        run: |
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true; fi
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+
+      - name: Derle (imzalı release)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace --no-daemon
+
+      - name: APK'yı topla
+        run: |
+          mkdir -p cikti
+          find app/build/outputs/apk/release -name '*.apk' -exec cp {} cikti/ \;
+          ls -l cikti
+          sha256sum cikti/*.apk | tee cikti/SHA256SUMS.txt
+
+      - name: APK artefaktı
+        uses: actions/upload-artifact@v4
+        with:
+          name: obrix-ceviri-klavye-apk
+          path: cikti/*
+
+      - name: Derleme günlükleri (hata olursa)
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: derleme-raporlari
+          path: |
+            */build/reports
+            **/build/outputs/logs
+
+      - name: Release oluştur
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ETIKET="v1.0.0-build-${GITHUB_RUN_NUMBER}"
+          NOTLAR=$(printf 'Obrix Çeviri Klavye — HeliBoard tabanlı, yazarken canlı çeviri yapan açık kaynak klavye.\n\n- Taban: HeliBoard (GPLv3)\n- Çeviri: Google gtx / LibreTranslate\n- Kurulum: APK indir → aç → Ayarlar → Sistem → Diller ve giriş → Klavyeler → "Obrix Çeviri Klavye"yi aç → klavye seç\n')
+          gh release create "$ETIKET" cikti/*.apk cikti/SHA256SUMS.txt \
+            --title "Obrix Çeviri Klavye $ETIKET" \
+            --notes "$NOTLAR"
