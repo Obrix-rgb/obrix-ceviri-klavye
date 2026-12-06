@@ -227,8 +227,8 @@ class KeyboardSwitcher private constructor() {
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
         // ceviri seridi de pencerenin dokunulabilir bolgesine dahil edilmeli,
         // yoksa oneri seridi ve pano seridi dokunuslari pencere disinda kalir
-        val ceviriHeight = inputView.root.findViewWithTag<View>(helium314.keyboard.latin.ceviri.CeviriSeridi.ETIKET)
-            ?.takeIf { it.isShown }?.height ?: 0
+        val ceviriSerit = inputView.root.findViewWithTag<View>(helium314.keyboard.latin.ceviri.CeviriSeridi.ETIKET)
+        val ceviriHeight = ceviriSerit?.takeIf { it.isShown }?.height ?: 0
         var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight - ceviriHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
@@ -242,7 +242,24 @@ class KeyboardSwitcher private constructor() {
         // When using a floating keyboard and the showToolbarOnly setting, the wrapper view may be hidden but we still have a view
         if (visibleKeyboardView.isShown || (Settings.getValues().mIsFloatingKeyboard && inputView.root.isShown)) {
             var touchLeft = 0
-            var touchTop = if (isShowingPopupKeysPanel) 0 else visibleTopY
+            // olculen yukseklikler gecici olarak 0 olabiliyor (ornegin ilk yerlesimde);
+            // bu yuzden dokunulabilir bolgenin ustunu gercek gorunur kenarlardan da hesapla,
+            // aksi halde oneri/pano seridi dokunuslari uygulamaya kacar
+            val geciciKonum = IntArray(2)
+            var olculenUst = visibleTopY
+            if (stripContainer.isShown && stripContainer.height > 0) {
+                stripContainer.getLocationInWindow(geciciKonum)
+                olculenUst = minOf(olculenUst, geciciKonum[1])
+            }
+            if (ceviriSerit?.isShown == true && ceviriSerit.height > 0) {
+                ceviriSerit.getLocationInWindow(geciciKonum)
+                olculenUst = minOf(olculenUst, geciciKonum[1])
+            }
+            if (visibleKeyboardView.isShown && visibleKeyboardView.height > 0) {
+                visibleKeyboardView.getLocationInWindow(geciciKonum)
+                olculenUst = minOf(olculenUst, geciciKonum[1])
+            }
+            var touchTop = if (isShowingPopupKeysPanel) 0 else olculenUst
             var touchRight = visibleKeyboardView.width
             var touchBottom = inputHeight + EXTENDED_TOUCHABLE_REGION_HEIGHT // Extend touchable region below the keyboard.
             if (Settings.getValues().mIsFloatingKeyboard) {
