@@ -727,6 +727,8 @@ public class LatinIME extends InputMethodService implements
     public void onStartInputView(final EditorInfo editorInfo, final boolean restarting) {
         mHandler.onStartInputView(editorInfo, restarting);
         mStatsUtilsManager.onStartInputView();
+        // yeni metin alaninda canli ceviri oturumu bastan baslasin
+        helium314.keyboard.latin.ceviri.CeviriSeridi.oturumuSifirla();
     }
 
     @Override

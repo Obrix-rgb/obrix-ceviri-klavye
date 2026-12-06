@@ -161,8 +161,20 @@ public final class CeviriSeridi extends LinearLayout {
         }
     };
 
+    /** Etkin serit: yeni bir metin alani acildiginda oturumu sifirlamak icin. */
+    private static CeviriSeridi sEtkin;
+
+    /** Yeni alan acildiginda cagrilir; canli ceviri oturumunu temizler. */
+    public static void oturumuSifirla() {
+        final CeviriSeridi serit = sEtkin;
+        if (serit != null) {
+            serit.sifirla();
+        }
+    }
+
     private CeviriSeridi(final LatinIME ime) {
         super(ime);
+        sEtkin = this;
         mIme = ime;
         mTercihler = ime.getSharedPreferences(TERCIHLER, Context.MODE_PRIVATE);
         mAktif = mTercihler.getBoolean(ANAHTAR_AKTIF, false);
@@ -573,6 +585,11 @@ public final class CeviriSeridi extends LinearLayout {
         }
         if (!govde.startsWith(mGosterilen) && !mGosterilen.startsWith(govde)) {
             oturumBaslat(satir);
+            return;
+        }
+        if (ceviri.trim().isEmpty()) {
+            // motor bos dondurduyse metni silmeyelim
+            mGosterilen = govde;
             return;
         }
         if (!ceviri.equals(govde)) {
