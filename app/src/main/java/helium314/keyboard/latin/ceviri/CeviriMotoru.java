@@ -2,7 +2,7 @@
  * CeviriMotoru — yazarken ceviri icin ceviri arka ucu.
  *
  * Iki motor desteklenir:
- *   1) Google "gtx" ucu (anahtar gerektirmez, dili otomatik algilar)
+ *   1) Google "gtx" ucu (anahtar gerektirmez)
  *   2) LibreTranslate (kendi sunucunuzu girmek isterseniz)
  *
  * SPDX-License-Identifier: GPL-3.0-only
@@ -48,7 +48,7 @@ public final class CeviriMotoru {
             new LinkedHashMap<String, String>(64, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, String> enEski) {
-                    return size() > 120;
+                    return size() > 160;
                 }
             };
 
@@ -65,18 +65,21 @@ public final class CeviriMotoru {
      * LibreTranslate sunucusu denenir.
      *
      * @param metin       cevrilecek metin
+     * @param kaynak      kaynak dil kodu; "auto" ise otomatik algilanir
      * @param hedef       hedef dil kodu (en, tr, de ...)
      * @param libreUrl    LibreTranslate sunucu adresi (bos olabilir)
      * @param libreAnahtar LibreTranslate API anahtari (bos olabilir)
      */
-    public static void cevir(final String metin, final String hedef, final String libreUrl,
-                             final String libreAnahtar, final Sonuc sonuc) {
-        final String anahtar = hedef + "\u0001" + metin;
+    public static void cevir(final String metin, final String kaynak, final String hedef,
+                             final String libreUrl, final String libreAnahtar,
+                             final Sonuc sonuc) {
+        final String kaynakDil = (kaynak == null || kaynak.trim().isEmpty()) ? "auto" : kaynak;
+        final String anahtar = kaynakDil + "\u0001" + hedef + "\u0001" + metin;
         final String onbellekten = onbellekAl(anahtar);
         if (onbellekten != null) {
-            final String[] parca = onbellekten.split("\u0002", 2);
-            final String ceviri = parca.length > 1 ? parca[1] : parca[0];
-            final String algilanan = parca.length > 1 && !parca[0].isEmpty() ? parca[0] : null;
+            final int ayrac = onbellekten.indexOf('\u0002');
+            final String algilanan = ayrac < 0 ? null : onbellekten.substring(0, ayrac);
+            final String ceviri = ayrac < 0 ? onbellekten : onbellekten.substring(ayrac + 1);
             ANA.post(() -> sonuc.basarili(ceviri, algilanan));
             return;
         }
@@ -86,7 +89,7 @@ public final class CeviriMotoru {
             String sonHata = "bilinmeyen hata";
             for (final String host : GTX_HOSTLARI) {
                 try {
-                    final String[] r = googleDene(host, metin, hedef);
+                    final String[] r = googleDene(host, metin, kaynakDil, hedef);
                     ceviri = r[0];
                     algilanan = r[1];
                     break;
@@ -96,7 +99,7 @@ public final class CeviriMotoru {
             }
             if (ceviri == null && libreUrl != null && !libreUrl.trim().isEmpty()) {
                 try {
-                    final String[] r = libreDene(libreUrl.trim(), libreAnahtar, metin, hedef);
+                    final String[] r = libreDene(libreUrl.trim(), libreAnahtar, metin, kaynakDil, hedef);
                     ceviri = r[0];
                     algilanan = r[1];
                 } catch (Exception e) {
@@ -115,7 +118,6 @@ public final class CeviriMotoru {
         });
     }
 
-    /** Ayni anda tek ceviri calisir; bekleyen istekler bu bayrakla atilir. */
     public static void onbellegiTemizle() {
         synchronized (ONBELLEK) {
             ONBELLEK.clear();
@@ -136,9 +138,11 @@ public final class CeviriMotoru {
 
     // ---------------------------------------------------------------- Google
 
-    private static String[] googleDene(final String host, final String metin, final String hedef)
+    private static String[] googleDene(final String host, final String metin,
+                                       final String kaynak, final String hedef)
             throws Exception {
-        final String url = "https://" + host + "/translate_a/single?client=gtx&sl=auto&tl="
+        final String url = "https://" + host + "/translate_a/single?client=gtx&sl="
+                + URLEncoder.encode(kaynak, "UTF-8") + "&tl="
                 + URLEncoder.encode(hedef, "UTF-8") + "&dt=t&q="
                 + URLEncoder.encode(metin, "UTF-8");
         final String govde = httpMetin(url, null, null);
@@ -167,14 +171,15 @@ public final class CeviriMotoru {
     // -------------------------------------------------------- LibreTranslate
 
     private static String[] libreDene(final String adres, final String apiAnahtari,
-                                      final String metin, final String hedef) throws Exception {
+                                      final String metin, final String kaynak, final String hedef)
+            throws Exception {
         String url = adres;
         if (!url.contains("/translate")) {
             url = (url.endsWith("/") ? url : url + "/") + "translate";
         }
         final JSONObject istek = new JSONObject();
         istek.put("q", metin);
-        istek.put("source", "auto");
+        istek.put("source", kaynak);
         istek.put("target", hedef);
         istek.put("format", "text");
         if (apiAnahtari != null && !apiAnahtari.trim().isEmpty()) {

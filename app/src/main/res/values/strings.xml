@@ -803,6 +803,9 @@ New dictionary:
     <!-- version for about screen -->
     <string name="version">Version</string>
     <!-- github repo link for about screen -->
+    <string name="about_ceviri">Translation</string>
+    <string name="about_ceviri_description">Live translation, source/target language, privacy</string>
+    <string name="about_ceviri_text">Live translation rewrites what you type into the target language while you type.\n\n• Tap the source badge (AUTO) or target badge to change languages.\n• The ⇄ button switches between live mode (text replaced in the field) and strip mode (translation shown above the keyboard).\n• In strip mode, tap "Add" to put the translation in place of what you typed, or tap the translation to copy it.\n• Only the current line (max. 420 characters) is sent to the translation service, and only while translation is enabled.\n• Password fields are never translated.\n• Translation needs a network connection; the rest of the keyboard works offline.\n\nDefault engine: Google (keyless endpoint). A LibreTranslate server can be configured if you build your own version.</string>
     <string name="about_github_link">View on GitHub</string>
     <!-- link to the wiki for about screen -->
     <string name="about_wiki_link">Go to Wiki</string>

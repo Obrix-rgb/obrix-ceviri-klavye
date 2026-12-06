@@ -23,6 +23,7 @@ import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InlineSuggestion;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
 import android.view.inputmethod.InputMethodSubtype;
@@ -669,6 +670,27 @@ public class LatinIME extends InputMethodService implements
     public View onCreateInputView() {
         StatsUtils.onCreateInputView();
         return mKeyboardSwitcher.onCreateInputView(KtxKt.getDisplayContext(this), mIsHardwareAcceleratedDrawingEnabled);
+    }
+
+    /**
+     * Ceviri seridi icin: imlec oncesindeki [eski] metni [yeni] ile degistirir ve
+     * klavyenin ic (composing / imlec onbellegi) durumunu tutarli tutar.
+     */
+    public void ceviriIleDegistir(final String eski, final String yeni) {
+        final RichInputConnection baglanti = mInputLogic.mConnection;
+        baglanti.beginBatchEdit();
+        try {
+            baglanti.finishComposingText();
+            if (eski != null && !eski.isEmpty()) {
+                baglanti.deleteTextBeforeCursor(eski.length());
+            }
+            if (yeni != null && !yeni.isEmpty()) {
+                baglanti.commitText(yeni, 1);
+            }
+        } finally {
+            baglanti.endBatchEdit();
+        }
+        mInputLogic.ceviriSonrasiDurumSifirla();
     }
 
     @Override

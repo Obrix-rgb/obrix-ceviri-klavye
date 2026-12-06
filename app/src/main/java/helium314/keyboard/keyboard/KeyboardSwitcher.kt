@@ -225,7 +225,11 @@ class KeyboardSwitcher private constructor() {
         }
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
+        // ceviri seridi de pencerenin dokunulabilir bolgesine dahil edilmeli,
+        // yoksa oneri seridi ve pano seridi dokunuslari pencere disinda kalir
+        val ceviriHeight = inputView.root.findViewWithTag<View>(helium314.keyboard.latin.ceviri.CeviriSeridi.ETIKET)
+            ?.takeIf { it.isShown }?.height ?: 0
+        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight - ceviriHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 

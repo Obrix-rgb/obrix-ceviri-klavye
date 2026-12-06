@@ -2098,6 +2098,18 @@ public final class InputLogic {
     }
 
     /**
+     * Ceviri seridi metni dogrudan InputConnection uzerinden degistirdiginde cagrilir.
+     * Ic (composing) durumu sifirlar, boylece sonraki tus vuruslari yanlis metni silmez.
+     */
+    public void ceviriSonrasiDurumSifirla() {
+        resetComposingState(true /* alsoResetLastComposedWord */);
+        mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
+        mConnection.resetCachesUponCursorMoveAndReturnSuccess(
+                mConnection.getExpectedSelectionStart(),
+                mConnection.getExpectedSelectionEnd(), false /* shouldFinishComposition */);
+    }
+
+    /**
      * Resets the whole input state to the starting state.
      * <p>
      * This will clear the composing word, reset the last composed word, clear the suggestion
