@@ -114,7 +114,15 @@ public final class CeviriSeridi extends LinearLayout {
         mIme = ime;
         mTercihler = ime.getSharedPreferences(TERCIHLER, Context.MODE_PRIVATE);
         mAktif = mTercihler.getBoolean(ANAHTAR_AKTIF, false);
-        mKaynakDil = mTercihler.getString(ANAHTAR_KAYNAK, "auto");
+        // Varsayilan kaynak dil Turkce: cihaz ustu dil tanima (AUTO) istege bagli.
+        // Boylece dil tanima herhangi bir nedenle calismasa bile ceviri calisir.
+        if (!mTercihler.getBoolean("kaynak_goc", false)) {
+            if ("auto".equals(mTercihler.getString(ANAHTAR_KAYNAK, "auto"))) {
+                mTercihler.edit().putString(ANAHTAR_KAYNAK, "tr").apply();
+            }
+            mTercihler.edit().putBoolean("kaynak_goc", true).apply();
+        }
+        mKaynakDil = mTercihler.getString(ANAHTAR_KAYNAK, "tr");
         mHedefDil = mTercihler.getString(ANAHTAR_HEDEF, "en");
 
         setOrientation(HORIZONTAL);
