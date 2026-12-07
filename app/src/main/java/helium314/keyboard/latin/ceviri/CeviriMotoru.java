@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 public final class CeviriMotoru {
 
@@ -66,7 +65,7 @@ public final class CeviriMotoru {
 
     /** Cihazda ceviri yapilabilen diller: {BCP-47 kodu, Turkce ad}. Ada gore sirali. */
     public static List<String[]> diller() {
-        final Set<String> kodlar = TranslateLanguage.getAllLanguages();
+        final List<String> kodlar = TranslateLanguage.getAllLanguages();
         final Locale tr = new Locale("tr", "TR");
         final List<String[]> liste = new ArrayList<>();
         for (final String kod : kodlar) {
