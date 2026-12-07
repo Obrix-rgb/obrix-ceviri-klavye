@@ -394,42 +394,51 @@ public final class CeviriSeridi extends LinearLayout {
     private void istekGonder(final String kaynak) {
         mBekliyor = true;
         final int istek = ++mIstekNo;
-        CeviriMotoru.cevir(kaynak, mKaynakDil, mHedefDil, new CeviriMotoru.Sonuc() {
-            @Override
-            public void durum(final String mesaj) {
-                if (istek != mIstekNo) {
-                    return;
+        try {
+            CeviriMotoru.cevir(kaynak, mKaynakDil, mHedefDil, new CeviriMotoru.Sonuc() {
+                @Override
+                public void durum(final String mesaj) {
+                    if (istek != mIstekNo) {
+                        return;
+                    }
+                    mDurum = mesaj;
+                    gorunumuGuncelle();
                 }
-                mDurum = mesaj;
-                gorunumuGuncelle();
-            }
 
-            @Override
-            public void basarili(final String ceviri, final String algilananDil) {
-                if (istek != mIstekNo) {
-                    return;
+                @Override
+                public void basarili(final String ceviri, final String algilananDil) {
+                    if (istek != mIstekNo) {
+                        return;
+                    }
+                    mBekliyor = false;
+                    mDurum = null;
+                    mSonCeviri = ceviri;
+                    if (algilananDil != null) {
+                        mAlgilanan = algilananDil;
+                    }
+                    gorunumuGuncelle();
                 }
-                mBekliyor = false;
-                mDurum = null;
-                mSonCeviri = ceviri;
-                if (algilananDil != null) {
-                    mAlgilanan = algilananDil;
-                }
-                gorunumuGuncelle();
-            }
 
-            @Override
-            public void hata(final String mesaj) {
-                if (istek != mIstekNo) {
-                    return;
+                @Override
+                public void hata(final String mesaj) {
+                    if (istek != mIstekNo) {
+                        return;
+                    }
+                    mBekliyor = false;
+                    mDurum = null;
+                    mSonCeviri = null;
+                    mCikti.setText("çeviri alınamadı: " + mesaj);
+                    mEkle.setVisibility(GONE);
                 }
-                mBekliyor = false;
-                mDurum = null;
-                mSonCeviri = null;
-                mCikti.setText("çeviri alınamadı: " + mesaj);
-                mEkle.setVisibility(GONE);
-            }
-        });
+            });
+        } catch (Throwable t) {
+            // ceviri altyapisi yuklenemese bile klavye cokmesin
+            mBekliyor = false;
+            mDurum = null;
+            mSonCeviri = null;
+            mCikti.setText("çeviri başlatılamadı: " + t);
+            mEkle.setVisibility(GONE);
+        }
     }
 
     // ------------------------------------------------------------- eylemler

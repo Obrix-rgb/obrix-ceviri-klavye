@@ -24,8 +24,8 @@ android {
         applicationId = "dev.obrix.ceviri"
         minSdk = 21
         targetSdk = 37
-        versionCode = 4306
-        versionName = "1.2.2"
+        versionCode = 4307
+        versionName = "1.2.3"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a")) // ML Kit native kutuphaneleri APK'yi sisirmesin
