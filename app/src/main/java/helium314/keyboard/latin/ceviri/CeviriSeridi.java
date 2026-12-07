@@ -1,11 +1,9 @@
 /*
- * CeviriSeridi — klavyenin ustunde duran, yazarken ceviri yapan serit.
+ * CeviriSeridi — klavyenin ustunde duran ceviri seridi.
  *
- * Iki calisma kipi vardir:
- *   - Canli (varsayilan): yazilan metin alanda ceviriyle degistirilir (Gboard/Google
- *     Ceviri'deki "yazarken cevir" gibi). Kaynak metin bizim tamponumuzda tutulur,
- *     alanda her zaman ceviri gorunur.
- *   - Serit: ceviri yalnizca seritte gosterilir; "Ekle" ile yazilanin yerine konur.
+ * Kullanim: yazarsiniz, seritte ceviri gorunur, "Ekle" ile yazdiginizin
+ * yerine ceviri konur. Ceviri cihaz ustunde (ML Kit) yapilir; yalnizca
+ * dil modeli ilk kullanimda bir kez indirilir.
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
@@ -33,6 +31,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
 import java.util.Locale;
 
 import helium314.keyboard.latin.LatinIME;
@@ -46,50 +45,12 @@ public final class CeviriSeridi extends LinearLayout {
 
     private static final String TERCIHLER = "obrix_ceviri";
     private static final String ANAHTAR_AKTIF = "aktif";
-    private static final String ANAHTAR_CANLI = "canli";
     private static final String ANAHTAR_KAYNAK = "kaynak_dil";
     private static final String ANAHTAR_HEDEF = "hedef_dil";
-    private static final String ANAHTAR_LIBRE_URL = "libre_url";
-    private static final String ANAHTAR_LIBRE_ANAHTAR = "libre_anahtar";
 
-    /** Diller: {kod, gorunen ad}. */
-    public static final String[][] DILLER = {
-            {"en", "İngilizce"},
-            {"tr", "Türkçe"},
-            {"de", "Almanca"},
-            {"fr", "Fransızca"},
-            {"es", "İspanyolca"},
-            {"it", "İtalyanca"},
-            {"pt", "Portekizce"},
-            {"ru", "Rusça"},
-            {"ar", "Arapça"},
-            {"fa", "Farsça"},
-            {"az", "Azerice"},
-            {"nl", "Felemenkçe"},
-            {"pl", "Lehçe"},
-            {"uk", "Ukraynaca"},
-            {"el", "Yunanca"},
-            {"bg", "Bulgarca"},
-            {"ur", "Urduca"},
-            {"hi", "Hintçe"},
-            {"ja", "Japonca"},
-            {"ko", "Korece"},
-            {"zh-CN", "Çince (basitleştirilmiş)"},
-            {"zh-TW", "Çince (geleneksel)"},
-            {"id", "Endonezce"},
-            {"sv", "İsveççe"},
-            {"ro", "Romence"},
-            {"cs", "Çekçe"},
-            {"hu", "Macarca"},
-            {"sr", "Sırpça"},
-            {"he", "İbranice"},
-    };
-
-    private static final int AZAMI_SERIT = 280;    // serit kipinde tek istek
-    private static final int AZAMI_CANLI = 420;    // canli kipte kaynak tamponu siniri
-    private static final int AZAMI_ALAN = 1600;    // alandan okunacak en fazla karakter
+    private static final int AZAMI_KARAKTER = 420;
     private static final int YOKLAMA_MS = 300;
-    private static final int BEKLEME_MS = 420;
+    private static final int BEKLEME_MS = 450;
 
     private final LatinIME mIme;
     private final Handler mIsleyici = new Handler(Looper.getMainLooper());
@@ -100,28 +61,28 @@ public final class CeviriSeridi extends LinearLayout {
     private final TextView mHedef;
     private final TextView mCikti;
     private final TextView mEkle;
-    private final TextView mCanliDugme;
     private final TextView mKapat;
 
     private boolean mAktif;
-    private boolean mCanli;
-    private String mKaynakDil;   // "auto" veya dil kodu
+    private String mKaynakDil;
     private String mHedefDil;
     private String mAlgilanan;
 
-    // serit kipi
     private String mSonCevrilen;
     private String mSonCeviri;
-
-    // canli kip
-    private boolean mOturum;
-    private String mTaban;        // oturum baslarken alanda duran satir
-    private String mYazilan;      // kullanicinin yazdigi kaynak metin
-    private String mGosterilen;   // su an alanda duran ceviri
-    private String mIstekGovde;   // istek aninda alandaki govde
-
+    private String mDurum;
     private int mIstekNo;
     private boolean mBekliyor;
+
+    /** Etkin serit: yeni bir metin alani acildiginda durumu temizlemek icin. */
+    private static CeviriSeridi sEtkin;
+
+    public static void oturumuSifirla() {
+        final CeviriSeridi serit = sEtkin;
+        if (serit != null) {
+            serit.sifirla();
+        }
+    }
 
     private final Runnable mYoklama = new Runnable() {
         @Override
@@ -130,47 +91,22 @@ public final class CeviriSeridi extends LinearLayout {
                 try {
                     kontrolEt();
                 } catch (Exception ignored) {
-                    // klavye kapanirken olusan yaris durumlari
                 }
             }
             mIsleyici.postDelayed(this, YOKLAMA_MS);
         }
     };
 
-    /** Serit kipinde ceviri istegi. */
-    private final Runnable mSeritGorevi = new Runnable() {
+    private final Runnable mCeviriGorevi = new Runnable() {
         @Override
         public void run() {
             final String kaynak = mSonCevrilen;
-            if (!mAktif || mCanli || kaynak == null || kaynak.isEmpty()) {
+            if (!mAktif || kaynak == null || kaynak.isEmpty()) {
                 return;
             }
-            istekGonder(kaynak, false);
+            istekGonder(kaynak);
         }
     };
-
-    /** Canli kipte ceviri istegi. */
-    private final Runnable mCanliGorevi = new Runnable() {
-        @Override
-        public void run() {
-            final String kaynak = mYazilan;
-            if (!mAktif || !mCanli || kaynak == null || kaynak.isEmpty()) {
-                return;
-            }
-            istekGonder(kaynak, true);
-        }
-    };
-
-    /** Etkin serit: yeni bir metin alani acildiginda oturumu sifirlamak icin. */
-    private static CeviriSeridi sEtkin;
-
-    /** Yeni alan acildiginda cagrilir; canli ceviri oturumunu temizler. */
-    public static void oturumuSifirla() {
-        final CeviriSeridi serit = sEtkin;
-        if (serit != null) {
-            serit.sifirla();
-        }
-    }
 
     private CeviriSeridi(final LatinIME ime) {
         super(ime);
@@ -178,7 +114,6 @@ public final class CeviriSeridi extends LinearLayout {
         mIme = ime;
         mTercihler = ime.getSharedPreferences(TERCIHLER, Context.MODE_PRIVATE);
         mAktif = mTercihler.getBoolean(ANAHTAR_AKTIF, false);
-        mCanli = mTercihler.getBoolean(ANAHTAR_CANLI, true);
         mKaynakDil = mTercihler.getString(ANAHTAR_KAYNAK, "auto");
         mHedefDil = mTercihler.getString(ANAHTAR_HEDEF, "en");
 
@@ -192,9 +127,9 @@ public final class CeviriSeridi extends LinearLayout {
         mKaynak.setOnClickListener(v -> {
             if (!mAktif) {
                 ac();
-                return;
+            } else {
+                dilSeciciGoster(true);
             }
-            dilSeciciGoster(true);
         });
 
         mOk = yazi(11f, false);
@@ -205,9 +140,9 @@ public final class CeviriSeridi extends LinearLayout {
         mHedef.setOnClickListener(v -> {
             if (!mAktif) {
                 ac();
-                return;
+            } else {
+                dilSeciciGoster(false);
             }
-            dilSeciciGoster(false);
         });
 
         mCikti = yazi(13f, false);
@@ -228,23 +163,8 @@ public final class CeviriSeridi extends LinearLayout {
 
         mEkle = yazi(12f, true);
         mEkle.setText("Ekle");
-        mEkle.setPadding(dp(6), dp(4), dp(6), dp(4));
+        mEkle.setPadding(dp(7), dp(4), dp(7), dp(4));
         mEkle.setOnClickListener(v -> ceviriyiYaz());
-
-        mCanliDugme = yazi(13f, true);
-        mCanliDugme.setText("⇄");
-        mCanliDugme.setPadding(dp(7), dp(3), dp(7), dp(3));
-        mCanliDugme.setOnClickListener(v -> {
-            mCanli = !mCanli;
-            mTercihler.edit().putBoolean(ANAHTAR_CANLI, mCanli).apply();
-            sifirla();
-            if (!mAktif) {
-                ac();
-            }
-            gorunumuGuncelle();
-            Toast.makeText(mIme, mCanli ? "Canlı çeviri açık" : "Canlı çeviri kapalı",
-                    Toast.LENGTH_SHORT).show();
-        });
 
         mKapat = yazi(14f, true);
         mKapat.setText("✕");
@@ -262,7 +182,6 @@ public final class CeviriSeridi extends LinearLayout {
         addView(mCikti, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         addView(mEkle);
-        addView(mCanliDugme);
         addView(mKapat);
 
         renkleriUygula();
@@ -271,7 +190,6 @@ public final class CeviriSeridi extends LinearLayout {
 
     // ------------------------------------------------------------- kurulum
 
-    /** Seridi IME giris gorunumune yerlestirir; ikinci kez eklemez. */
     public static void kur(final LatinIME ime, final View girisGorunumu) {
         if (ime == null || girisGorunumu == null) {
             return;
@@ -286,7 +204,6 @@ public final class CeviriSeridi extends LinearLayout {
         final LinearLayout cerceveDuzeni = (LinearLayout) cerceve;
         final CeviriSeridi serit = new CeviriSeridi(ime);
         serit.setTag(ETIKET);
-        // 0 = oneriler seridi, 1 = klavye alani -> araya girer
         final int konum = Math.min(1, cerceveDuzeni.getChildCount());
         cerceveDuzeni.addView(serit, konum, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -338,18 +255,8 @@ public final class CeviriSeridi extends LinearLayout {
     }
 
     private void gorunumuGuncelle() {
-        final String kaynakKisa;
-        if ("auto".equals(mKaynakDil)) {
-            kaynakKisa = mAlgilanan == null ? "AUTO" : mAlgilanan.toUpperCase(Locale.ROOT);
-        } else {
-            kaynakKisa = mKaynakDil.toUpperCase(Locale.ROOT);
-        }
-        mKaynak.setText(kaynakKisa);
+        mKaynak.setText(kaynakEtiketi());
         mHedef.setText(mHedefDil.toUpperCase(Locale.ROOT));
-        mCanliDugme.setTextColor(mCanli
-                ? renk(ColorType.SUGGESTION_AUTO_CORRECT, 0xFF66BB6A)
-                : renk(ColorType.FUNCTIONAL_KEY_TEXT, 0xFF8AB4F8));
-        mCanliDugme.setAlpha(mCanli ? 1f : 0.45f);
         mKapat.setVisibility(mAktif ? VISIBLE : GONE);
         mKaynak.setAlpha(mAktif ? 1f : 0.55f);
         mHedef.setAlpha(mAktif ? 1f : 0.55f);
@@ -359,18 +266,25 @@ public final class CeviriSeridi extends LinearLayout {
             mEkle.setVisibility(GONE);
             return;
         }
-        if (mBekliyor && mSonCeviri == null) {
-            mCikti.setText("çevriliyor…");
+        if (mDurum != null) {
+            mCikti.setText(mDurum);
             mEkle.setVisibility(GONE);
             return;
         }
         if (mSonCeviri != null) {
             mCikti.setText(mSonCeviri);
-            mEkle.setVisibility(!mCanli && mSonCevrilen != null ? VISIBLE : GONE);
-        } else {
-            mCikti.setText(mCanli ? "yazmaya başlayın (canlı)" : "yazmaya başlayın");
-            mEkle.setVisibility(GONE);
+            mEkle.setVisibility(mSonCevrilen != null ? VISIBLE : GONE);
+            return;
         }
+        mCikti.setText("yazmaya başlayın");
+        mEkle.setVisibility(GONE);
+    }
+
+    private String kaynakEtiketi() {
+        if (!"auto".equals(mKaynakDil)) {
+            return mKaynakDil.toUpperCase(Locale.ROOT);
+        }
+        return mAlgilanan == null ? "AUTO" : mAlgilanan.toUpperCase(Locale.ROOT);
     }
 
     private void ac() {
@@ -384,18 +298,13 @@ public final class CeviriSeridi extends LinearLayout {
     }
 
     private void sifirla() {
-        mIsleyici.removeCallbacks(mSeritGorevi);
-        mIsleyici.removeCallbacks(mCanliGorevi);
+        mIsleyici.removeCallbacks(mCeviriGorevi);
         mIstekNo++;
         mBekliyor = false;
         mSonCeviri = null;
         mSonCevrilen = null;
+        mDurum = null;
         mAlgilanan = null;
-        mOturum = false;
-        mTaban = null;
-        mYazilan = "";
-        mGosterilen = "";
-        mIstekGovde = null;
     }
 
     // ------------------------------------------------------- metin gozetimi
@@ -412,193 +321,46 @@ public final class CeviriSeridi extends LinearLayout {
         if (gizliAlan(bilgi)) {
             mCikti.setText("şifre/gizli alanda çeviri yapılmaz");
             mEkle.setVisibility(GONE);
-            sifirla();
+            if (mSonCevrilen != null) {
+                sifirla();
+            }
             return;
         }
-        final String satir = satirOku(baglanti);
-        if (mCanli) {
-            canliKontrol(baglanti, satir);
-        } else {
-            seritKontrol(satir);
+        final String satir = satirOku(baglanti).trim();
+        if (satir.equals(mSonCevrilen)) {
+            return;
         }
+        mSonCevrilen = satir;
+        mIsleyici.removeCallbacks(mCeviriGorevi);
+        mIstekNo++;
+        if (!uygunMu(satir)) {
+            mSonCeviri = null;
+            mDurum = null;
+            mBekliyor = false;
+            gorunumuGuncelle();
+            return;
+        }
+        mSonCeviri = null;
+        mDurum = null;
+        mBekliyor = true;
+        gorunumuGuncelle();
+        mIsleyici.postDelayed(mCeviriGorevi, BEKLEME_MS);
     }
 
     private static String satirOku(final InputConnection baglanti) {
-        final CharSequence once = baglanti.getTextBeforeCursor(AZAMI_ALAN, 0);
+        final CharSequence once = baglanti.getTextBeforeCursor(AZAMI_KARAKTER * 4, 0);
         final String metin = once == null ? "" : once.toString();
         final int satirSonu = metin.lastIndexOf('\n');
-        return satirSonu >= 0 ? metin.substring(satirSonu + 1) : metin;
+        String satir = satirSonu >= 0 ? metin.substring(satirSonu + 1) : metin;
+        if (satir.length() > AZAMI_KARAKTER) {
+            satir = satir.substring(satir.length() - AZAMI_KARAKTER);
+            final int bosluk = satir.indexOf(' ');
+            if (bosluk > 0 && bosluk < 40) {
+                satir = satir.substring(bosluk + 1);
+            }
+        }
+        return satir;
     }
-
-    // ---------------------------------------------------------- serit kipi
-
-    private void seritKontrol(final String satir) {
-        final String parca = satir.trim();
-        if (parca.equals(mSonCevrilen)) {
-            return;
-        }
-        mSonCevrilen = parca;
-        mIsleyici.removeCallbacks(mSeritGorevi);
-        mIstekNo++;
-        if (!uygunMu(parca)) {
-            mSonCeviri = null;
-            mBekliyor = false;
-            gorunumuGuncelle();
-            return;
-        }
-        mSonCeviri = null;
-        mBekliyor = true;
-        gorunumuGuncelle();
-        mIsleyici.postDelayed(mSeritGorevi, BEKLEME_MS);
-    }
-
-    // ----------------------------------------------------------- canli kip
-
-    private void canliKontrol(final InputConnection baglanti, final String satir) {
-        if (!mOturum) {
-            oturumBaslat(satir);
-            return;
-        }
-        if (mTaban == null || !satir.startsWith(mTaban)) {
-            oturumBaslat(satir);
-            return;
-        }
-        final String govde = satir.substring(mTaban.length());
-        final String yeniKaynak;
-        if (govde.startsWith(mGosterilen)) {
-            yeniKaynak = mYazilan + govde.substring(mGosterilen.length());
-        } else if (mGosterilen.startsWith(govde)) {
-            // kullanici sildi: ceviri metninden silinen kadar kaynaktan da sil
-            final int silinen = mGosterilen.length() - govde.length();
-            final int kaynakUzunluk = mYazilan.length();
-            yeniKaynak = mYazilan.substring(0,
-                    Math.max(0, kaynakUzunluk - Math.min(silinen, kaynakUzunluk)));
-        } else {
-            oturumBaslat(satir);
-            return;
-        }
-        if (yeniKaynak.length() > AZAMI_CANLI) {
-            mOturum = false;
-            mBekliyor = false;
-            mSonCeviri = null;
-            mCikti.setText("satır çok uzun — canlı çeviri bu satırda durdu");
-            mEkle.setVisibility(GONE);
-            return;
-        }
-        if (yeniKaynak.equals(mYazilan)) {
-            return;
-        }
-        mYazilan = yeniKaynak;
-        mIsleyici.removeCallbacks(mCanliGorevi);
-        mIstekNo++;
-        if (yeniKaynak.trim().isEmpty()) {
-            mBekliyor = false;
-            mSonCeviri = null;
-            gorunumuGuncelle();
-            return;
-        }
-        mBekliyor = true;
-        gorunumuGuncelle();
-        mIsleyici.postDelayed(mCanliGorevi, BEKLEME_MS);
-    }
-
-    private void oturumBaslat(final String satir) {
-        mOturum = true;
-        mTaban = satir;
-        mYazilan = "";
-        mGosterilen = "";
-        mIstekGovde = null;
-        mIsleyici.removeCallbacks(mCanliGorevi);
-        mIstekNo++;
-        mBekliyor = false;
-        mSonCeviri = null;
-        gorunumuGuncelle();
-    }
-
-    // ------------------------------------------------------------- istekler
-
-    private void istekGonder(final String kaynak, final boolean canli) {
-        mBekliyor = true;
-        final String govde = canli ? govdeOku() : null;
-        if (canli) {
-            mIstekGovde = govde;
-        }
-        gorunumuGuncelle();
-        final int istek = ++mIstekNo;
-        CeviriMotoru.cevir(kaynak, mKaynakDil, mHedefDil,
-                mTercihler.getString(ANAHTAR_LIBRE_URL, ""),
-                mTercihler.getString(ANAHTAR_LIBRE_ANAHTAR, ""),
-                new CeviriMotoru.Sonuc() {
-                    @Override
-                    public void basarili(final String ceviri, final String algilananDil) {
-                        if (istek != mIstekNo) {
-                            return;
-                        }
-                        mBekliyor = false;
-                        mSonCeviri = ceviri;
-                        mAlgilanan = algilananDil;
-                        if (canli) {
-                            canliUygula(ceviri, govde);
-                        }
-                        gorunumuGuncelle();
-                    }
-
-                    @Override
-                    public void hata(final String mesaj) {
-                        if (istek != mIstekNo) {
-                            return;
-                        }
-                        mBekliyor = false;
-                        mSonCeviri = null;
-                        mCikti.setText("çeviri alınamadı: " + mesaj);
-                        mEkle.setVisibility(GONE);
-                    }
-                });
-    }
-
-    private String govdeOku() {
-        final InputConnection baglanti = mIme.getCurrentInputConnection();
-        if (baglanti == null || mTaban == null) {
-            return null;
-        }
-        final String satir = satirOku(baglanti);
-        return satir.startsWith(mTaban) ? satir.substring(mTaban.length()) : null;
-    }
-
-    private void canliUygula(final String ceviri, final String istekGovde) {
-        if (!mCanli || istekGovde == null) {
-            return;
-        }
-        final InputConnection baglanti = mIme.getCurrentInputConnection();
-        if (baglanti == null) {
-            return;
-        }
-        final String satir = satirOku(baglanti);
-        if (mTaban == null || !satir.startsWith(mTaban)) {
-            oturumBaslat(satir);
-            return;
-        }
-        final String govde = satir.substring(mTaban.length());
-        if (!govde.equals(istekGovde)) {
-            // kullanici bu arada yazmaya devam etti; yeni istek zaten yolda
-            return;
-        }
-        if (!govde.startsWith(mGosterilen) && !mGosterilen.startsWith(govde)) {
-            oturumBaslat(satir);
-            return;
-        }
-        if (ceviri.trim().isEmpty()) {
-            // motor bos dondurduyse metni silmeyelim
-            mGosterilen = govde;
-            return;
-        }
-        if (!ceviri.equals(govde)) {
-            mIme.ceviriIleDegistir(govde, ceviri);
-        }
-        mGosterilen = ceviri;
-    }
-
-    // ---------------------------------------------------------- yardimcilar
 
     private static boolean uygunMu(final String metin) {
         if (metin.length() < 2) {
@@ -627,12 +389,55 @@ public final class CeviriSeridi extends LinearLayout {
                 && degisken == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
     }
 
+    // ------------------------------------------------------------- istekler
+
+    private void istekGonder(final String kaynak) {
+        mBekliyor = true;
+        final int istek = ++mIstekNo;
+        CeviriMotoru.cevir(kaynak, mKaynakDil, mHedefDil, new CeviriMotoru.Sonuc() {
+            @Override
+            public void durum(final String mesaj) {
+                if (istek != mIstekNo) {
+                    return;
+                }
+                mDurum = mesaj;
+                gorunumuGuncelle();
+            }
+
+            @Override
+            public void basarili(final String ceviri, final String algilananDil) {
+                if (istek != mIstekNo) {
+                    return;
+                }
+                mBekliyor = false;
+                mDurum = null;
+                mSonCeviri = ceviri;
+                if (algilananDil != null) {
+                    mAlgilanan = algilananDil;
+                }
+                gorunumuGuncelle();
+            }
+
+            @Override
+            public void hata(final String mesaj) {
+                if (istek != mIstekNo) {
+                    return;
+                }
+                mBekliyor = false;
+                mDurum = null;
+                mSonCeviri = null;
+                mCikti.setText("çeviri alınamadı: " + mesaj);
+                mEkle.setVisibility(GONE);
+            }
+        });
+    }
+
     // ------------------------------------------------------------- eylemler
 
     private void ceviriyiYaz() {
         final String kaynak = mSonCevrilen;
         final String ceviri = mSonCeviri;
-        if (kaynak == null || ceviri == null) {
+        if (kaynak == null || ceviri == null || ceviri.isEmpty()) {
             return;
         }
         final InputConnection baglanti = mIme.getCurrentInputConnection();
@@ -645,6 +450,7 @@ public final class CeviriSeridi extends LinearLayout {
         mIme.ceviriIleDegistir(simdiki.substring(simdiki.length() - kaldirilacak), ceviri);
         mSonCeviri = null;
         mSonCevrilen = null;
+        mDurum = null;
         mCikti.setText("eklendi");
         mEkle.setVisibility(GONE);
     }
@@ -682,15 +488,17 @@ public final class CeviriSeridi extends LinearLayout {
             final LinearLayout liste = new LinearLayout(mIme);
             liste.setOrientation(VERTICAL);
             kaydirma.addView(liste);
-            final PopupWindow pencere = new PopupWindow(kaydirma, dp(250), dp(320), true);
+            final PopupWindow pencere = new PopupWindow(kaydirma, dp(260), dp(340), true);
             pencere.setOutsideTouchable(true);
 
             if (kaynakIcin) {
-                liste.addView(dilSatiri("Otomatik algıla", "auto", true, pencere));
+                liste.addView(dilSatiri("Otomatik algıla", "auto", false, pencere));
             }
-            for (final String[] dil : DILLER) {
-                liste.addView(dilSatiri(dil[1] + "  (" + dil[0] + ")", dil[0],
-                        !kaynakIcin, pencere));
+            for (final String[] dil : CeviriMotoru.diller()) {
+                if (!kaynakIcin && dil[0].equals(mKaynakDil)) {
+                    continue; // kaynak ile hedef ayni olmasin
+                }
+                liste.addView(dilSatiri(dil[1], dil[0], true, pencere));
             }
             pencere.showAsDropDown(this);
         } catch (Throwable t) {
@@ -751,7 +559,6 @@ public final class CeviriSeridi extends LinearLayout {
     protected void onSizeChanged(final int w, final int h, final int eskiW, final int eskiH) {
         super.onSizeChanged(w, h, eskiW, eskiH);
         if (h != eskiH) {
-            // IME'nin dokunulabilir bolgesi serit yuksekligine bagli; degisince yeniden hesaplansin
             post(() -> {
                 final View kok = getRootView();
                 if (kok != null) {
@@ -764,8 +571,7 @@ public final class CeviriSeridi extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         mIsleyici.removeCallbacks(mYoklama);
-        mIsleyici.removeCallbacks(mSeritGorevi);
-        mIsleyici.removeCallbacks(mCanliGorevi);
+        mIsleyici.removeCallbacks(mCeviriGorevi);
         mIstekNo++;
         super.onDetachedFromWindow();
     }

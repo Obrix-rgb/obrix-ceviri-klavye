@@ -1,9 +1,9 @@
 /*
- * CeviriMotoru — yazarken ceviri icin ceviri arka ucu.
+ * CeviriMotoru — cihaz ustu (offline) ceviri.
  *
- * Iki motor desteklenir:
- *   1) Google "gtx" ucu (anahtar gerektirmez)
- *   2) LibreTranslate (kendi sunucunuzu girmek isterseniz)
+ * Google ML Kit kullanir: ceviri tamamen telefonda yapilir, ceviri metni
+ * hicbir sunucuya gonderilmez. Yalnizca dil modeli ilk kullanimda bir kez
+ * indirilir (yaklasik 30 MB), sonrasinda internet gerekmez.
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
@@ -12,227 +12,186 @@ package helium314.keyboard.latin.ceviri;
 import android.os.Handler;
 import android.os.Looper;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.nl.languageid.IdentifiedLanguage;
+import com.google.mlkit.nl.languageid.LanguageIdentification;
+import com.google.mlkit.nl.languageid.LanguageIdentifier;
+import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.Translation;
+import com.google.mlkit.nl.translate.Translator;
+import com.google.mlkit.nl.translate.TranslatorOptions;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Set;
 
 public final class CeviriMotoru {
 
-    /** Ceviri sonucu geri cagrisi (her zaman ana is parcaciginda). */
+    /** Ceviri geri cagrisi (her zaman ana is parcaciginda). */
     public interface Sonuc {
+        /** Ara durum bilgisi: "model indiriliyor…", "çevriliyor…" gibi. */
+        void durum(String mesaj);
+
         void basarili(String ceviri, String algilananDil);
 
         void hata(String mesaj);
     }
 
-    private static final ExecutorService HAVUZ = Executors.newSingleThreadExecutor(r -> {
-        final Thread t = new Thread(r, "ceviri-motoru");
-        t.setDaemon(true);
-        return t;
-    });
     private static final Handler ANA = new Handler(Looper.getMainLooper());
+    private static final LanguageIdentifier DIL_TANIMA = LanguageIdentification.getClient();
 
-    /** Kucuk bir bellek onbellegi: ayni metni tekrar tekrar cevirmeyelim. */
-    private static final Map<String, String> ONBELLEK =
-            new LinkedHashMap<String, String>(64, 0.75f, true) {
+    /** Ayni anda en fazla bu kadar cevirmen bellekte tutulur. */
+    private static final int AZAMI_CEVIRMEN = 4;
+    private static final Map<String, Translator> CEVIRMENLER =
+            new LinkedHashMap<String, Translator>(8, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, String> enEski) {
-                    return size() > 160;
+                protected boolean removeEldestEntry(Map.Entry<String, Translator> enEski) {
+                    if (size() > AZAMI_CEVIRMEN) {
+                        try {
+                            enEski.getValue().close();
+                        } catch (Exception ignored) {
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             };
-
-    private static final String[] GTX_HOSTLARI = {
-            "translate.googleapis.com",
-            "www.google.com",
-    };
 
     private CeviriMotoru() {
     }
 
+    /** Cihazda ceviri yapilabilen diller: {BCP-47 kodu, Turkce ad}. Ada gore sirali. */
+    public static List<String[]> diller() {
+        final Set<String> kodlar = TranslateLanguage.getAllLanguages();
+        final Locale tr = new Locale("tr", "TR");
+        final List<String[]> liste = new ArrayList<>();
+        for (final String kod : kodlar) {
+            String ad;
+            try {
+                ad = new Locale(kod).getDisplayName(tr);
+            } catch (Exception e) {
+                ad = kod;
+            }
+            if (ad == null || ad.isEmpty() || ad.equalsIgnoreCase(kod)) {
+                ad = kod;
+            }
+            liste.add(new String[]{kod, ad});
+        }
+        Collections.sort(liste, (a, b) -> a[1].compareToIgnoreCase(b[1]));
+        return liste;
+    }
+
+    /** Verilen dil kodu cihaz ustu ceviri tarafindan destekleniyor mu? */
+    public static boolean destekliMi(final String kod) {
+        if (kod == null) {
+            return false;
+        }
+        try {
+            return TranslateLanguage.fromLanguageTag(kod) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /**
-     * Metni cevirir. Once hizli/anahtarsiz Google ucu denenir, olmazsa (yapilandirilmissa)
-     * LibreTranslate sunucusu denenir.
+     * Metni cihaz ustunde cevirir.
      *
-     * @param metin       cevrilecek metin
-     * @param kaynak      kaynak dil kodu; "auto" ise otomatik algilanir
-     * @param hedef       hedef dil kodu (en, tr, de ...)
-     * @param libreUrl    LibreTranslate sunucu adresi (bos olabilir)
-     * @param libreAnahtar LibreTranslate API anahtari (bos olabilir)
+     * @param metin  cevrilecek metin
+     * @param kaynak kaynak dil kodu; "auto" ise cihaz ustu dil tanima ile bulunur
+     * @param hedef  hedef dil kodu
      */
     public static void cevir(final String metin, final String kaynak, final String hedef,
-                             final String libreUrl, final String libreAnahtar,
                              final Sonuc sonuc) {
-        final String kaynakDil = (kaynak == null || kaynak.trim().isEmpty()) ? "auto" : kaynak;
-        final String anahtar = kaynakDil + "\u0001" + hedef + "\u0001" + metin;
-        final String onbellekten = onbellekAl(anahtar);
-        if (onbellekten != null) {
-            final int ayrac = onbellekten.indexOf('\u0002');
-            final String algilanan = ayrac < 0 ? null : onbellekten.substring(0, ayrac);
-            final String ceviri = ayrac < 0 ? onbellekten : onbellekten.substring(ayrac + 1);
-            ANA.post(() -> sonuc.basarili(ceviri, algilanan));
+        if (metin == null || metin.trim().isEmpty()) {
+            ANA.post(() -> sonuc.basarili("", null));
             return;
         }
-        HAVUZ.execute(() -> {
-            String ceviri = null;
-            String algilanan = null;
-            String sonHata = "bilinmeyen hata";
-            for (final String host : GTX_HOSTLARI) {
-                try {
-                    final String[] r = googleDene(host, metin, kaynakDil, hedef);
-                    ceviri = r[0];
-                    algilanan = r[1];
-                    break;
-                } catch (Exception e) {
-                    sonHata = e.getClass().getSimpleName() + ": " + e.getMessage();
-                }
-            }
-            if (ceviri == null && libreUrl != null && !libreUrl.trim().isEmpty()) {
-                try {
-                    final String[] r = libreDene(libreUrl.trim(), libreAnahtar, metin, kaynakDil, hedef);
-                    ceviri = r[0];
-                    algilanan = r[1];
-                } catch (Exception e) {
-                    sonHata = "LibreTranslate: " + e.getMessage();
-                }
-            }
-            if (ceviri == null) {
-                final String mesaj = sonHata;
-                ANA.post(() -> sonuc.hata(mesaj));
-                return;
-            }
-            onbellekKoy(anahtar, (algilanan == null ? "" : algilanan) + "\u0002" + ceviri);
-            final String c = ceviri;
-            final String a = algilanan;
-            ANA.post(() -> sonuc.basarili(c, a));
-        });
+        final String hedefKod = TranslateLanguage.fromLanguageTag(hedef);
+        if (hedefKod == null) {
+            ANA.post(() -> sonuc.hata("hedef dil desteklenmiyor: " + hedef));
+            return;
+        }
+        if ("auto".equals(kaynak)) {
+            ANA.post(() -> sonuc.durum("dil algılanıyor…"));
+            DIL_TANIMA.identifyPossibleLanguages(metin)
+                    .addOnSuccessListener(liste -> {
+                        String bulunan = null;
+                        if (liste != null) {
+                            for (final IdentifiedLanguage dil : liste) {
+                                if (TranslateLanguage.fromLanguageTag(dil.getLanguageTag()) != null) {
+                                    bulunan = dil.getLanguageTag();
+                                    break;
+                                }
+                            }
+                        }
+                        if (bulunan == null) {
+                            sonuc.hata("kaynak dil algılanamadı — dili elle seçin");
+                            return;
+                        }
+                        cevirDilli(metin, bulunan, hedefKod, sonuc);
+                    })
+                    .addOnFailureListener(e ->
+                            sonuc.hata("dil algılanamadı: " + mesaj(e)));
+            return;
+        }
+        final String kaynakKod = TranslateLanguage.fromLanguageTag(kaynak);
+        if (kaynakKod == null) {
+            ANA.post(() -> sonuc.hata("kaynak dil desteklenmiyor: " + kaynak));
+            return;
+        }
+        cevirDilli(metin, kaynakKod, hedefKod, sonuc);
     }
 
-    public static void onbellegiTemizle() {
-        synchronized (ONBELLEK) {
-            ONBELLEK.clear();
+    /** Secilen dil cifti icin modeli indirir (gerekiyorsa) ve cevirir. */
+    private static void cevirDilli(final String metin, final String kaynakKod,
+                                   final String hedefKod, final Sonuc sonuc) {
+        if (kaynakKod.equals(hedefKod)) {
+            ANA.post(() -> sonuc.basarili(metin, kaynakKod));
+            return;
         }
-    }
-
-    private static String onbellekAl(final String anahtar) {
-        synchronized (ONBELLEK) {
-            return ONBELLEK.get(anahtar);
-        }
-    }
-
-    private static void onbellekKoy(final String anahtar, final String deger) {
-        synchronized (ONBELLEK) {
-            ONBELLEK.put(anahtar, deger);
-        }
-    }
-
-    // ---------------------------------------------------------------- Google
-
-    private static String[] googleDene(final String host, final String metin,
-                                       final String kaynak, final String hedef)
-            throws Exception {
-        final String url = "https://" + host + "/translate_a/single?client=gtx&sl="
-                + URLEncoder.encode(kaynak, "UTF-8") + "&tl="
-                + URLEncoder.encode(hedef, "UTF-8") + "&dt=t&q="
-                + URLEncoder.encode(metin, "UTF-8");
-        final String govde = httpMetin(url, null, null);
-        final JSONArray kok = new JSONArray(govde);
-        final JSONArray cumleler = kok.getJSONArray(0);
-        final StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < cumleler.length(); i++) {
-            final JSONArray parca = cumleler.optJSONArray(i);
-            if (parca != null) {
-                sb.append(parca.optString(0, ""));
-            }
-        }
-        if (sb.length() == 0) {
-            throw new Exception("bos ceviri");
-        }
-        String algilanan = null;
-        if (kok.length() > 2) {
-            algilanan = kok.optString(2, null);
-            if (algilanan != null && algilanan.isEmpty()) {
-                algilanan = null;
-            }
-        }
-        return new String[]{sb.toString(), algilanan};
-    }
-
-    // -------------------------------------------------------- LibreTranslate
-
-    private static String[] libreDene(final String adres, final String apiAnahtari,
-                                      final String metin, final String kaynak, final String hedef)
-            throws Exception {
-        String url = adres;
-        if (!url.contains("/translate")) {
-            url = (url.endsWith("/") ? url : url + "/") + "translate";
-        }
-        final JSONObject istek = new JSONObject();
-        istek.put("q", metin);
-        istek.put("source", kaynak);
-        istek.put("target", hedef);
-        istek.put("format", "text");
-        if (apiAnahtari != null && !apiAnahtari.trim().isEmpty()) {
-            istek.put("api_key", apiAnahtari.trim());
-        }
-        final String govde = httpMetin(url, "application/json",
-                istek.toString().getBytes(StandardCharsets.UTF_8));
-        final JSONObject kok = new JSONObject(govde);
-        final String ceviri = kok.optString("translatedText", null);
-        if (ceviri == null || ceviri.isEmpty()) {
-            throw new Exception("bos ceviri");
-        }
-        final JSONObject algilama = kok.optJSONObject("detectedLanguage");
-        final String algilanan = algilama == null ? null : algilama.optString("language", null);
-        return new String[]{ceviri, algilanan};
-    }
-
-    // ------------------------------------------------------------------ HTTP
-
-    private static String httpMetin(final String adres, final String icerikTuru, final byte[] govde)
-            throws Exception {
-        final HttpURLConnection baglanti = (HttpURLConnection) new URL(adres).openConnection();
+        final Translator cevirmen;
         try {
-            baglanti.setConnectTimeout(8000);
-            baglanti.setReadTimeout(12000);
-            baglanti.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36");
-            baglanti.setRequestProperty("Accept", "application/json,text/plain,*/*");
-            if (govde != null) {
-                baglanti.setRequestMethod("POST");
-                baglanti.setDoOutput(true);
-                baglanti.setRequestProperty("Content-Type",
-                        icerikTuru == null ? "application/json" : icerikTuru);
-                try (OutputStream os = baglanti.getOutputStream()) {
-                    os.write(govde);
-                    os.flush();
-                }
-            }
-            final int kod = baglanti.getResponseCode();
-            if (kod < 200 || kod >= 300) {
-                throw new Exception("HTTP " + kod);
-            }
-            try (InputStream giris = baglanti.getInputStream()) {
-                final ByteArrayOutputStream cikis = new ByteArrayOutputStream();
-                final byte[] tampon = new byte[8192];
-                int okunan;
-                while ((okunan = giris.read(tampon)) > 0) {
-                    cikis.write(tampon, 0, okunan);
-                }
-                return new String(cikis.toByteArray(), StandardCharsets.UTF_8);
-            }
-        } finally {
-            baglanti.disconnect();
+            cevirmen = cevirmenAl(kaynakKod, hedefKod);
+        } catch (Exception e) {
+            ANA.post(() -> sonuc.hata("çevirmen açılamadı: " + mesaj(e)));
+            return;
         }
+        ANA.post(() -> sonuc.durum("dil modeli hazırlanıyor…"));
+        cevirmen.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                .addOnSuccessListener(v -> {
+                    sonuc.durum("çevriliyor…");
+                    cevirmen.translate(metin)
+                            .addOnSuccessListener(ceviri ->
+                                    sonuc.basarili(ceviri, kaynakKod))
+                            .addOnFailureListener(e ->
+                                    sonuc.hata("çeviri hatası: " + mesaj(e)));
+                })
+                .addOnFailureListener(e ->
+                        sonuc.hata("dil modeli indirilemedi: " + mesaj(e)));
+    }
+
+    private static synchronized Translator cevirmenAl(final String kaynakKod,
+                                                      final String hedefKod) {
+        final String anahtar = kaynakKod + "|" + hedefKod;
+        Translator mevcut = CEVIRMENLER.get(anahtar);
+        if (mevcut != null) {
+            return mevcut;
+        }
+        final TranslatorOptions secenekler = new TranslatorOptions.Builder()
+                .setSourceLanguage(kaynakKod)
+                .setTargetLanguage(hedefKod)
+                .build();
+        mevcut = Translation.getClient(secenekler);
+        CEVIRMENLER.put(anahtar, mevcut);
+        return mevcut;
+    }
+
+    private static String mesaj(final Exception e) {
+        final String m = e == null ? null : e.getMessage();
+        return m == null || m.isEmpty() ? (e == null ? "bilinmeyen hata" : e.getClass().getSimpleName()) : m;
     }
 }

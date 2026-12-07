@@ -67,7 +67,7 @@ jobs:
         run: |
           SURUM=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
           ETIKET="v${SURUM}-build-${GITHUB_RUN_NUMBER}"
-          NOTLAR=$(printf 'Obrix Çeviri Klavye ${SURUM} — HeliBoard tabanlı, yazarken canlı çeviri yapan açık kaynak klavye.\n\n- Canlı kip: yazdığınız metin alanda çeviriyle değiştirilir (⇄ ile aç/kapa)\n- Şerit kipi: çeviri klavyenin üstünde gösterilir, "Ekle" ile yerine konur\n- Kaynak dil (AUTO dahil) ve hedef dil seçilebilir\n- Taban: HeliBoard (GPLv3) — Çeviri: Google / LibreTranslate\n\nKurulum: APK indir → aç → Ayarlar → Sistem → Diller ve giriş → Klavyeler → "Obrix Çeviri Klavye"yi aç → klavye seç\n')
+          NOTLAR=$(printf 'Obrix Çeviri Klavye ${SURUM} — HeliBoard tabanlı, cihaz üstü çeviri yapan açık kaynak klavye.\n\n- Cihaz üstü (offline) çeviri: metin hiçbir sunucuya gönderilmez\n- Şeritte çeviri görünür, "Ekle" ile yazdığınızın yerine konur\n- Kaynak dil (AUTO dahil) ve hedef dil seçilebilir\n- Dil modeli ilk kullanımda bir kez indirilir, sonrası çevrimdışı\n- Taban: HeliBoard (GPLv3) — Çeviri: Google ML Kit\n\nKurulum: APK indir → aç → Ayarlar → Sistem → Diller ve giriş → Klavyeler → "Obrix Çeviri Klavye"yi aç → klavye seç\n')
           gh release create "$ETIKET" cikti/*.apk cikti/SHA256SUMS.txt \
             --title "Obrix Çeviri Klavye $ETIKET" \
             --notes "$NOTLAR"

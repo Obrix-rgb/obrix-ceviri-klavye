@@ -24,8 +24,8 @@ android {
         applicationId = "dev.obrix.ceviri"
         minSdk = 21
         targetSdk = 37
-        versionCode = 4303
-        versionName = "1.1.1"
+        versionCode = 4304
+        versionName = "1.2.0"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
@@ -135,6 +135,11 @@ dependencies {
 
     // kotlin
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+
+    // cihaz ustu ceviri (ML Kit): ceviri internet gerektirmez, yalnizca dil modeli
+    // ilk kullanimda bir kez indirilir
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
 
     // compose
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

@@ -287,7 +287,7 @@
     <string name="version">Sürüm</string>
     <string name="about_ceviri">Çeviri</string>
     <string name="about_ceviri_description">Canlı çeviri, kaynak/hedef dil, gizlilik</string>
-    <string name="about_ceviri_text">Canlı çeviri, yazdığınız metni siz yazarken hedef dile çevirip alana yazar.\n\n• Kaynak dil rozetine (AUTO) veya hedef dil rozetine dokunarak dilleri değiştirin.\n• ⇄ düğmesi canlı kip (metin alanda değiştirilir) ile şerit kipi (çeviri klavyenin üstünde gösterilir) arasında geçiş yapar.\n• Şerit kipinde "Ekle" yazdığınızın yerine çeviriyi koyar, çeviriye dokunmak panoya kopyalar.\n• Yalnızca o anki satır (en fazla 420 karakter) ve yalnızca çeviri açıkken çeviri servisine gönderilir.\n• Şifre alanlarında çeviri yapılmaz.\n• Çeviri için internet gerekir; klavyenin geri kalanı çevrimdışı çalışır.\n\nVarsayılan motor: Google (anahtarsız uç). Kendi sürümünüzü derlerseniz LibreTranslate sunucusu tanımlanabilir.</string>
+    <string name="about_ceviri_text">Çeviri tamamen cihaz üzerinde yapılır (Google ML Kit); yazdığınız metin hiçbir sunucuya gönderilmez.\n\n• Yazın, çeviri klavyenin üstündeki şeritte görünür; "Ekle" ile yazdığınızın yerine koyun.\n• Kaynak dil rozetine (AUTO) veya hedef dil rozetine dokunarak dilleri değiştirin; AUTO cihaz üstü dil tanıma kullanır.\n• Dil modeli ilk kullanımda bir kez indirilir (yaklaşık 30 MB) ve cihazda saklanır; sonrasında internet gerekmez.\n• Şifre alanlarında çeviri yapılmaz.\n• Klavyenin geri kalanı her zaman çevrimdışı çalışır.</string>
     <string name="about_github_link">GitHub\'da görüntüle</string>
     <string name="select_color_suggestion">Öneri şeridi metni</string>
     <string name="settings_screen_about">Hakkında</string>
