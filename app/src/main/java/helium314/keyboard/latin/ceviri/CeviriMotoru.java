@@ -41,7 +41,12 @@ public final class CeviriMotoru {
     }
 
     private static final Handler ANA = new Handler(Looper.getMainLooper());
-    private static final LanguageIdentifier DIL_TANIMA = LanguageIdentification.getClient();
+
+    /**
+     * Dil tanima istemcisi tembel olusturulur: ML Kit bilesenleri uygulama acilirken
+     * kayit edildigi icin sinif baslatma (<clinit>) sirasinda olusturmak riskli.
+     */
+    private static LanguageIdentifier dilTanima;
 
     /** Ayni anda en fazla bu kadar cevirmen bellekte tutulur. */
     private static final int AZAMI_CEVIRMEN = 4;
@@ -115,8 +120,15 @@ public final class CeviriMotoru {
             return;
         }
         if ("auto".equals(kaynak)) {
+            final LanguageIdentifier tanima;
+            try {
+                tanima = dilTanima();
+            } catch (Throwable t) {
+                ANA.post(() -> sonuc.hata("dil tanıma başlatılamadı: " + t));
+                return;
+            }
             ANA.post(() -> sonuc.durum("dil algılanıyor…"));
-            DIL_TANIMA.identifyPossibleLanguages(metin)
+            tanima.identifyPossibleLanguages(metin)
                     .addOnSuccessListener(liste -> {
                         String bulunan = null;
                         if (liste != null) {
@@ -145,6 +157,16 @@ public final class CeviriMotoru {
         cevirDilli(metin, kaynakKod, hedefKod, sonuc);
     }
 
+    private static synchronized LanguageIdentifier dilTanima() {
+        if (dilTanima == null) {
+            dilTanima = LanguageIdentification.getClient();
+        }
+        if (dilTanima == null) {
+            throw new IllegalStateException("dil tanıma istemcisi oluşturulamadı");
+        }
+        return dilTanima;
+    }
+
     /** Secilen dil cifti icin modeli indirir (gerekiyorsa) ve cevirir. */
     private static void cevirDilli(final String metin, final String kaynakKod,
                                    final String hedefKod, final Sonuc sonuc) {
@@ -155,8 +177,9 @@ public final class CeviriMotoru {
         final Translator cevirmen;
         try {
             cevirmen = cevirmenAl(kaynakKod, hedefKod);
-        } catch (Exception e) {
-            ANA.post(() -> sonuc.hata("çevirmen açılamadı: " + mesaj(e)));
+        } catch (Throwable e) {
+            // ML Kit bileseni yuklenemezse (R8/eksik model) klavye cokmesin
+            ANA.post(() -> sonuc.hata("çevirmen açılamadı: " + e));
             return;
         }
         ANA.post(() -> sonuc.durum("dil modeli hazırlanıyor…"));
